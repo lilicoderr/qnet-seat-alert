@@ -41,6 +41,9 @@ export function buildDiscordBody(payload, { username = 'Q-Net 빈자리 알림',
 const DESC_MAX = 4000;
 const FIELDS_MAX = 25;
 const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+let defaultSleep = sleepMs;
+// 테스트용: 모든 웹훅 재시도 대기를 바꾼다 (실제 시간을 기다리지 않도록).
+export function setWebhookSleep(fn = sleepMs) { defaultSleep = fn; }
 
 // 긴 텍스트를 줄 경계에서 max 글자 이하 조각으로 나눈다 (표가 줄 중간에서 잘리지 않게).
 export function splitText(text, max = DESC_MAX) {
@@ -82,7 +85,7 @@ async function rateLimitWaitMs(res) {
 
 // 웹훅 POST: 429 는 retry_after 만큼, 5xx/네트워크 오류는 짧은 백오프로 최대 maxAttempts 번(기본 3).
 // makeInit() 은 시도마다 새로 본문을 만든다 (multipart 재사용 방지).
-export async function postWebhook(url, makeInit, { fetchImpl = DEFAULT_FETCH, sleepImpl = sleepMs, maxAttempts = 3 } = {}) {
+export async function postWebhook(url, makeInit, { fetchImpl = DEFAULT_FETCH, sleepImpl = (ms) => defaultSleep(ms), maxAttempts = 3 } = {}) {
   let res;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
