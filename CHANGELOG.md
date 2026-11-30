@@ -3,6 +3,10 @@
 형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/), 버전은 [SemVer](https://semver.org/lang/ko/).
 
 ## [Unreleased]
+### Added
+- Jittered fetch back-off, `Retry-After` support, bounded parser-warning re-fetch (`parserRetries`, `parserRetryMs`).
+- Discord: up to 3 attempts on 429/5xx/network errors (also for image uploads), clear 404/401 hints, long embeds split into numbered messages.
+- Parser robustness and fake-webhook-server tests; README verified/unverified table.
 
 ## [1.9.0] — 2026-11-28
 ### Added

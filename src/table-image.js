@@ -1,6 +1,6 @@
 // 현황표 PNG 를 알림 채널(Discord 웹훅 multipart / Telegram sendPhoto)에 첨부해 보낸다.
 // Slack 인커밍 웹훅은 파일 업로드를 지원하지 않아 건너뛴다 (본문 알림은 그대로 간다).
-import { isWebhookUrl, buildDiscordBody } from './discord.js';
+import { isWebhookUrl, buildDiscordBody, postWebhook } from './discord.js';
 import { plainText, sendTo, validateNotifier } from './notify.js';
 import { parseTable, tableFingerprint, formatKst } from './table.js';
 import { renderTableImage, findChrome } from './render.js';
@@ -55,7 +55,7 @@ async function check(res, what) {
 // Discord: 임베드+첨부 / Telegram: sendPhoto(캡션=알림 본문) / 그 외: payload 가 있으면 기존 텍스트 알림, 없으면 건너뜀.
 export async function sendWithImage(notifier, png, { payload, caption = '', fetchImpl = DEFAULT_FETCH, username } = {}) {
   if (notifier.type === 'discord' && isWebhookUrl(notifier.url)) {
-    await check(await fetchImpl(notifier.url, { method: 'POST', body: buildDiscordImageForm(png, { payload, caption, username }) }), '이미지');
+    await postWebhook(notifier.url, () => ({ method: 'POST', body: buildDiscordImageForm(png, { payload, caption, username }) }), { fetchImpl });
     return true;
   }
   if (notifier.type === 'telegram' && notifier.token && notifier.chatId) {

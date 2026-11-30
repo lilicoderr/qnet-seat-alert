@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { real } from './real.js';
 import { runOnce } from '../../src/engine.js';
+import { setWebhookSleep } from '../../src/discord.js';
+
+setWebhookSleep(async () => {}); // 웹훅 재시도 대기는 시뮬레이션에서 생략
 import { createStore } from '../../src/store.js';
 import { clearQnetCache } from '../../src/qnet-chain.js';
 

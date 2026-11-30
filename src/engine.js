@@ -24,8 +24,19 @@ import { fetchQnetSeats } from './qnet-chain.js';
 import { QnetLayoutError } from './qnet-seats.js';
 
 // 일시적 오류(네트워크·5xx·429)는 지수 백오프로 재시도한다.
-export function backoffMs(attempt, baseMs = 1000, maxMs = 30000) {
-  return Math.min(maxMs, baseMs * 2 ** attempt);
+// 지터(±25%)를 더하되 maxMs 를 넘지 않는다: 폴링보다 공격적이지 않도록 상한은 그대로.
+export function backoffMs(attempt, baseMs = 1000, maxMs = 30000, rand = Math.random) {
+  const base = Math.min(maxMs, baseMs * 2 ** attempt);
+  return Math.min(maxMs, Math.round(base * (0.75 + rand() * 0.5)));
+}
+
+// Retry-After(초 또는 날짜) -> ms. 없으면 null. 최대 maxMs 로 제한.
+export function retryAfterMs(res, maxMs = 30000, nowMs = Date.now()) {
+  const v = res?.headers?.get?.('retry-after');
+  if (!v) return null;
+  const n = Number(v);
+  const ms = Number.isFinite(n) ? n * 1000 : Date.parse(v) - nowMs;
+  return Number.isFinite(ms) && ms >= 0 ? Math.min(maxMs, ms) : null;
 }
 
 // 다시 해도 소용없는 응답(4xx, 점검 안내)은 곧바로 포기한다.
@@ -33,6 +44,7 @@ const fatal = (message) => Object.assign(new Error(message), { fatal: true });
 
 export async function fetchWithRetry(watcher, { fetchImpl, timeoutMs, retries, baseMs, sleepImpl, noRetryStatus }) {
   let lastErr;
+  let hint = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -52,13 +64,16 @@ export async function fetchWithRetry(watcher, { fetchImpl, timeoutMs, retries, b
         return { status: res.status, text: body, attempts: attempt + 1 };
       }
       lastErr = new Error(`HTTP ${res.status}`);
+      hint = retryAfterMs(res);
     } catch (e) {
       lastErr = e;
       if (e.fatal || attempt === retries) break;
     } finally {
       clearTimeout(timer);
     }
-    await sleepImpl(backoffMs(attempt, baseMs));
+    const wait = backoffMs(attempt, baseMs);
+    await sleepImpl(hint === null ? wait : Math.max(wait, hint));
+    hint = null;
   }
   throw lastErr;
 }
@@ -66,7 +81,7 @@ export async function fetchWithRetry(watcher, { fetchImpl, timeoutMs, retries, b
 // 워처 하나를 가져와 평가/비교. 네트워크 주입 가능.
 export async function runWatcher(
   watcher,
-  { store, fetchImpl = DEFAULT_FETCH, timeoutMs = 15000, retries = 2, backoffBaseMs = 1000, sleepImpl = sleep, lang = 'ko' } = {},
+  { store, fetchImpl = DEFAULT_FETCH, timeoutMs = 15000, retries = 2, backoffBaseMs = 1000, sleepImpl = sleep, lang = 'ko', parserRetries = 1, parserRetryMs = 5000 } = {},
 ) {
   const id = watcher.id || watcher.name || watcher.url;
   let text = '';
@@ -92,6 +107,21 @@ export async function runWatcher(
     return { id, name: watcher.name, ok: false, error: e.message, failures, alerted: false };
   }
 
+  // 페이지는 받았지만 신호를 못 뽑았으면(파서 경고) 짧게 한 번만 다시 가져온다 (일시적 부분 응답 대비).
+  // 횟수는 parserRetries(기본 1, 최대 2), 간격은 parserRetryMs(기본 5초, 지터 포함, 최소 2초). qnet 체인은 자체 백오프가 있어 제외.
+  let parserRetried = 0;
+  if (watcher.type !== 'qnet') {
+    const max = Math.min(2, Math.max(0, parserRetries));
+    while (parserRetried < max && !hasSignal(watcher, text)) {
+      parserRetried += 1;
+      await sleepImpl(backoffMs(parserRetried - 1, Math.max(2000, parserRetryMs)));
+      try {
+        const again = await fetchWithRetry(watcher, { fetchImpl, timeoutMs, retries: 0, baseMs: backoffBaseMs, sleepImpl });
+        text = again.text;
+      } catch { break; }
+    }
+  }
+
   const rawText = text;
   if (watcher.type !== 'jsonseats' && watcher.type !== 'qnet') text = filterRows(text, watcher).text;
   const prev = store?.get(id);
@@ -115,12 +145,21 @@ export async function runWatcher(
     shouldAlert: verdict.alert,
     reason: verdict.reason,
     nullStreak,
+    parserRetried,
     newRows: cur.newKeys,
     alerted: false,
   };
   // 현황표 이미지용 원문 (JSON/로그에는 나오지 않도록 열거 불가)
   Object.defineProperty(result, 'rawText', { value: rawText, enumerable: false });
   return result;
+}
+
+function hasSignal(watcher, text) {
+  try {
+    const t = watcher.type !== 'jsonseats' ? filterRows(text, watcher).text : text;
+    const c = evaluate(watcher, t);
+    return c.signal !== null && c.signal !== undefined;
+  } catch { return false; }
 }
 
 // 전체 설정 1회 실행. 알림까지 보낸다.
@@ -133,7 +172,7 @@ export async function runOnce(config, { store, fetchImpl = DEFAULT_FETCH, log = 
     if (watcher.enabled === false) continue;
     if (watcher.schedule && !dry && !scheduleDue(watcher, store, now())) continue;
     const before = store?.get(watcher.id || watcher.name || watcher.url);
-    const r = await runWatcher(watcher, { store, fetchImpl, lang: langOf(config), ...runOpts });
+    const r = await runWatcher(watcher, { store, fetchImpl, lang: langOf(config), ...(config.parserRetries !== undefined && { parserRetries: config.parserRetries }), ...(config.parserRetryMs !== undefined && { parserRetryMs: config.parserRetryMs }), ...runOpts });
     if (dry) {
       r.dry = true;
       emit(r);

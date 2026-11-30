@@ -196,6 +196,8 @@ Set via environment variables (recommended) or `notifiers` in `config.json`.
 | `plugins` | – | Paths of notifier plugin modules to load, see [docs/plugins.md](docs/plugins.md) |
 | `lang` | `ko` | Language of built-in alert messages: `ko` or `en` (your own `templates` always win) |
 | `parserAlertAfter` | `3` | Send one "parser broke" alert after N consecutive checks where the page loads but no value can be read (`0` disables). Retried until delivered; cancelled if monitoring recovers first |
+| `parserRetries` | `1` | When a page loads but no value can be read, re-fetch up to N more times (0–2) within the same check, before it counts toward `parserAlertAfter`. Not used for `type: qnet` (its chain has its own back-off) |
+| `parserRetryMs` | `5000` | Base wait before such a re-fetch (min 2000, jittered ±25%) |
 | `digest` | `false` | `true` merges alerts raised in the same check into one message |
 | `historyPath` | – | Append every reading to this JSONL file; view it with `qnet-alert stats` |
 | `quietHours` | – | `{ "start": "23:00", "end": "07:00", "timezone": "Asia/Seoul" }` — alerts raised in this window are held and sent once it ends. The two failure warnings are also deferred, and sent only if still broken then |
@@ -213,7 +215,9 @@ This tool is alert-only and is meant to be gentle with Q-Net:
 - **Minimum interval: 60 seconds (`intervalMin: 1`).** Lower values are raised to 1. 1 minute is for short, important windows; 3-10 minutes is the polite everyday choice. Jitter still applies.
 - **Jitter:** each wait is randomized by +/-10% by default (`jitter`).
 - **Identifiable User-Agent:** requests send `qnet-seat-alert/<version> (+repo URL; personal alert-only watcher; low-frequency)`. A watcher's `headers` can override it.
-- Failures back off exponentially (up to 2 retries); `politeDelayMs` spaces out multiple watchers.
+- Failures back off exponentially with ±25% jitter (up to 2 retries, max 30 s per wait); a `Retry-After` header on 429/503 is honoured (capped at 30 s). Q-Net 429s are never retried immediately. `politeDelayMs` spaces out multiple watchers.
+- Retries only happen inside one check: at most 3 requests per watcher per check on errors (+ at most 1 re-fetch on a parser warning), never a faster polling loop. After `failureAlertAfter` consecutive failed checks one "stale data / watcher failing" alert is sent.
+- Discord delivery: 429 waits `retry_after` (0.5–10 s) and retries up to 3 attempts; 5xx/network errors retry briefly; 4xx fail at once with a hint (404 = deleted webhook). Embeds over 4000 characters or 25 fields are split into numbered messages `(1/n)`; only the first carries mentions.
 - It never logs in, never registers and never pays.
 
 ### Mentions
@@ -309,6 +313,17 @@ npm run coverage    # with line/branch coverage
 ```
 
 CI runs Node 20 and 22 on Ubuntu and Windows, plus a coverage summary.
+
+## Verified vs unverified
+
+| Area | Status |
+| --- | --- |
+| Venue table, `마감`, no-data page, list/form parsers | Verified against recorded real Q-Net HTML (`test/fixtures/real/`) |
+| Numeric seat counts (e.g. `7`) | **Unverified on real data**; tested with a labelled synthetic fixture only |
+| Layout changes / garbage / truncated HTML | Tested: raises a layout error or "parser broke" alert, never crashes |
+| Fetch retry, jitter, Retry-After, parser re-fetch, stale alert | Tested with injected fetch and fake servers |
+| Discord 429 / 5xx / 404 / message splitting | Tested against a local fake webhook server |
+| **Real Discord delivery** | **Unverified**: no test webhook was available, so no real message was sent. Use `qnet-alert test` with your own webhook to check |
 
 ## Limitations
 
