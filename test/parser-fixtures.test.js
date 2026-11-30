@@ -39,17 +39,17 @@ test('파서 오류 알림: 연속 N회 null 이면 한 번만, 복구 시 이�
     watchers: [{ name: 'W', id: 'w', type: 'seats', url: 'https://x.io/p' }],
   };
   const store = memoryStore();
-  await runOnce(config, { store, fetchImpl }); // 0석 기준
+  await runOnce(config, { store, fetchImpl, sleepImpl: async () => {} }); // 0석 기준
   body = fx('layout-changed.html');
-  await runOnce(config, { store, fetchImpl });
+  await runOnce(config, { store, fetchImpl, sleepImpl: async () => {} });
   assert.equal(sent.length, 0);
-  await runOnce(config, { store, fetchImpl });
+  await runOnce(config, { store, fetchImpl, sleepImpl: async () => {} });
   assert.equal(sent.length, 1);
   assert.match(sent[0].title, /파서 오류/);
-  await runOnce(config, { store, fetchImpl });
+  await runOnce(config, { store, fetchImpl, sleepImpl: async () => {} });
   assert.equal(sent.length, 1, '한 번만');
   body = fx('table-open.html'); // 복구: 이전 0석 → 6석 = 열림
-  await runOnce(config, { store, fetchImpl });
+  await runOnce(config, { store, fetchImpl, sleepImpl: async () => {} });
   assert.equal(sent.length, 2);
   assert.match(sent[1].title, /변화 감지/);
 });

@@ -49,7 +49,8 @@ test('runWatcher: 5xx 는 백오프 재시도 후 성공', async () => {
     store: memoryStore(), fetchImpl, sleepImpl: async (ms) => waits.push(ms),
   });
   assert.equal(r.available, 4);
-  assert.deepEqual(waits, [1000, 2000]);
+  assert.equal(waits.length, 2);
+  assert.ok(waits[0] >= 750 && waits[0] <= 1250 && waits[1] >= 1500 && waits[1] <= 2500, `jittered: ${waits}`);
 });
 
 test('runWatcher: 계속 실패하면 failures 누적, 성공하면 초기화', async () => {

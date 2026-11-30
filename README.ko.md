@@ -249,6 +249,8 @@ node bin/qnet-alert.js ui
 | `plugins` | – | 알림 채널 플러그인 모듈 경로 목록, [docs/plugins.md](docs/plugins.md) 참고 |
 | `lang` | `ko` | 기본 알림 문구 언어: `ko` 또는 `en` (직접 쓴 `templates` 가 항상 우선) |
 | `parserAlertAfter` | `3` | 페이지는 받아지는데 값을 N회 연속 못 읽으면 "파서 오류" 알림을 한 번 전송 (`0` 이면 끔). 전달될 때까지 다음 체크에 다시 시도하고, 보내기 전에 복구되면 취소 |
+| `parserRetries` | `1` | 페이지는 받았는데 값을 못 읽으면 같은 체크 안에서 최대 N회(0~2) 다시 가져온 뒤에야 `parserAlertAfter` 카운트에 반영 (`type: qnet` 은 자체 백오프가 있어 제외) |
+| `parserRetryMs` | `5000` | 재조회 전 기본 대기(최소 2000, ±25% 지터) |
 | `digest` | `false` | `true` 면 같은 점검에서 발생한 알림을 한 통으로 묶음 |
 | `historyPath` | – | 측정값을 이 JSONL 파일에 누적, `qnet-alert stats` 로 확인 |
 | `quietHours` | – | `{ "start": "23:00", "end": "07:00", "timezone": "Asia/Seoul" }` — 이 시간대에 발생한 알림은 보류했다가 끝나면 전송. 감시·파서 오류 경고도 미루며, 끝난 뒤에도 장애 중일 때만 전송 |
